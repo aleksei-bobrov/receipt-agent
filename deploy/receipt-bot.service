@@ -1,0 +1,29 @@
+# systemd service for the live receipt bot on the VPS (see deploy/README.md).
+# Install it as root:
+#   sudo cp /home/receiptbot/receipt-agent/deploy/receipt-bot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now receipt-bot
+
+[Unit]
+Description=Receipt-to-sheet Telegram bot (polling)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Runs as its own user, not root and not the clinic bot's user
+User=receiptbot
+Group=receiptbot
+WorkingDirectory=/home/receiptbot/receipt-agent
+ExecStart=/home/receiptbot/receipt-agent/.venv/bin/python -m interfaces.telegram_bot
+# Start again 5 seconds after a crash
+Restart=always
+RestartSec=5
+# Send log lines to the journal right away
+Environment=PYTHONUNBUFFERED=1
+# Safety: no new privileges, a private /tmp, and system folders read-only
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+# Lower bounds for now. Exact versions get pinned before deploying (Step 5).
+python-telegram-bot>=21.0
+openai>=1.40
+python-dotenv>=1.0
+Pillow>=10.0
+pytest>=8.0
