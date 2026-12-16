@@ -47,6 +47,14 @@ pytest
 
 The tests use a scripted model instead of a real one, so they cost nothing and take about a second.
 
+## Testing a model
+
+```bash
+python -m evals.run_evals --model MODEL_ID
+```
+
+This sends all 35 test photos through the agent, compares what the model read with `evals/expected.csv`, checks the trouble cases, and measures speed and cost. Each full run saves its results in `evals/results/`. One run is about 40 to 100 model requests; add `--limit 5` to try a few photos first.
+
 ## Test receipts
 
 The photos in `evals/receipts/` are made-up receipts drawn by `evals/make_receipts.py`, each marked TEST RECEIPT, with the right answers in `evals/expected.csv`. They cover four languages, six currencies, several date and number formats, tips, discounts and cash with change, plus the trouble cases: a blurry photo, a receipt without tax, a date in the future, a menu and a photo that isn't a receipt.

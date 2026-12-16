@@ -31,9 +31,11 @@ subtotal, the cash handed over or the change.
 be swapped and nothing on the receipt decides it, use null.
 
 What to do:
-1. Call check_receipt with the fields.
-2. If it reports problems, look at the photo once more and call check_receipt again with what \
-you see.
+1. If you can read the date, merchant, total, currency and category with certainty, call \
+check_receipt, find_duplicate and save_expense together in one turn, in that order, with the \
+same fields. Nothing is saved if a check fails.
+2. Otherwise call check_receipt alone. If it reports problems, look at the photo once more and \
+call check_receipt again with what you see.
 3. If problems remain, ask the user one short question about the first problem, then stop. If \
 you can see a likely value, ask for a yes or no, like: Is the total 23.80 EUR? If you can't \
 read it at all, ask for it, like: I can't read the date. What is it?

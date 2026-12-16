@@ -5,14 +5,11 @@ agent does with it: the user stories from the requirements, and the limits.
 Nothing is sent to OpenRouter, so these tests are free and take a second.
 """
 
-import io
 import json
 from datetime import datetime
-from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
-from PIL import Image
 
 from agent.agent import (
     COULDNT_FINISH,
@@ -24,9 +21,9 @@ from agent.agent import (
     Agent,
     Reply,
 )
-from agent.llm import ModelReply, ToolCall
 from config import Settings
 from storage.expenses import ExpenseStore
+from tests.fakes import ScriptedModel, calls, photo, says
 
 NOW = datetime(2026, 12, 16, 10, 42, tzinfo=ZoneInfo("UTC"))
 GOOD = {
@@ -39,51 +36,6 @@ GOOD = {
 }
 BLURRY = {**GOOD, "total": None}
 FUTURE = {**GOOD, "date": "2031-05-14"}
-
-
-class ScriptError(BaseException):
-    """Not an Exception, so the agent's own error handling can't hide it."""
-
-
-class ScriptedModel:
-    """Stands in for the model: returns the scripted replies in order, and remembers what it saw."""
-
-    def __init__(self, *replies):
-        self.replies = list(replies)
-        self.seen = []
-
-    def __call__(self, settings, messages, tools=None, model=None):
-        self.seen.append(list(messages))
-        if not self.replies:
-            raise ScriptError("the model was called more often than the test expected")
-        return self.replies.pop(0)
-
-
-def calls(*tool_calls):
-    """A model reply that calls tools: calls(("check_receipt", fields), ...)."""
-    made = [
-        ToolCall(id=f"call_{n}", name=name, arguments=args, raw_arguments=json.dumps(args))
-        for n, (name, args) in enumerate(tool_calls)
-    ]
-    message = {
-        "role": "assistant",
-        "tool_calls": [
-            {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.raw_arguments}}
-            for c in made
-        ],
-    }
-    return ModelReply(None, made, 1000, 50, Decimal("0.0004"), 0.1, message)
-
-
-def says(text):
-    """A model reply in words, without tool calls."""
-    return ModelReply(text, [], 1000, 20, Decimal("0.0003"), 0.1, {"role": "assistant", "content": text})
-
-
-def photo():
-    buffer = io.BytesIO()
-    Image.new("RGB", (300, 500), "white").save(buffer, format="JPEG")
-    return buffer.getvalue()
 
 
 @pytest.fixture
@@ -125,6 +77,31 @@ def test_a_clear_receipt_is_saved(make_agent):
     assert rows[0]["Confirmed by user"] == "No"
     assert rows[0]["Saved at"] == "2026-12-16 10:42"
     assert model.replies == []  # the code wrote the reply after saving, without a 4th model call
+
+
+def test_all_three_tools_in_one_turn_save_with_one_model_call(make_agent):
+    agent, model = make_agent(
+        calls(("check_receipt", GOOD), ("find_duplicate", GOOD), ("save_expense", GOOD)),
+    )
+    assert agent.handle_message(1, image=photo()) == Reply("Saved: Coffee House, 12.50 EUR, Food")
+    assert len(model.seen) == 1
+
+
+def test_all_three_tools_in_one_turn_save_nothing_if_the_check_fails(make_agent):
+    agent, _ = make_agent(
+        calls(("check_receipt", BLURRY), ("find_duplicate", BLURRY), ("save_expense", BLURRY)),
+        says("Is the total 12.50 EUR?"),
+    )
+    assert agent.handle_message(1, image=photo()) == Reply("Is the total 12.50 EUR?", YES_EDIT)
+    assert agent.store.rows(1) == []
+
+
+def test_all_three_tools_in_one_turn_stop_at_a_duplicate(make_agent):
+    in_one_turn = calls(("check_receipt", GOOD), ("find_duplicate", GOOD), ("save_expense", GOOD))
+    agent, _ = make_agent(in_one_turn, in_one_turn)
+    agent.handle_message(1, image=photo())
+    assert agent.handle_message(1, image=photo()).buttons == SAVE_ANYWAY_SKIP
+    assert len(agent.store.rows(1)) == 1
 
 
 # Story 2: an unclear receipt makes the bot ask before saving.
