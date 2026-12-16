@@ -37,8 +37,12 @@ class Settings:
     timezone: ZoneInfo
 
     def secret_values(self) -> list[str]:
-        """Values that must never be printed or written to a log."""
-        return [value for value in (self.telegram_bot_token, self.model_api_key) if value]
+        """Values that must never be printed or written to a log.
+
+        Very short values are skipped: they can't be real keys, and hiding them would
+        garble ordinary words (a key "k" would turn "tokens" into "to***ens").
+        """
+        return [value for value in (self.telegram_bot_token, self.model_api_key) if len(value) >= 8]
 
     def redact(self, text: str) -> str:
         """Replace tokens and keys in text with ***, before it's printed or logged."""

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageOps
 
+PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}  # file names the scripts treat as photos
 MAX_SIDE = 2000  # pixels on the long side
 MAX_FILE_BYTES = 20 * 1024 * 1024  # refuse files over 20 MB
 JPEG_QUALITY = 85

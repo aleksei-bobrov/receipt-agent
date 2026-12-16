@@ -19,13 +19,12 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
-from agent.images import MAX_SIDE, NotAnImageError, PreparedImage, prepare_image
+from agent.images import MAX_SIDE, PHOTO_SUFFIXES, NotAnImageError, PreparedImage, prepare_image
 from agent.llm import ModelReply, call_model, image_part
 from agent.prompt import SYSTEM_PROMPT
-from agent.tools import CHECK_RECEIPT_TOOL
+from agent.tools import TOOL_DEFINITIONS
 from config import Settings, SettingsError, load_settings
 
-PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 HEIC_SUFFIXES = {".heic", ".heif"}
 HEIC_HINT = (
     "iPhone photos in HEIC format need converting first. On the Mac:\n"
@@ -36,7 +35,10 @@ HEIC_HINT = (
 def read_photo(
     settings: Settings, path: Path, model: str, max_side: int
 ) -> tuple[PreparedImage, ModelReply]:
-    """Prepare one photo and send it to the model with the prompt and the check_receipt tool."""
+    """Prepare one photo and send it to the model with the prompt and the tools.
+
+    Only the model's first answer is shown: normally its check_receipt call with the fields.
+    """
     image = prepare_image(path.read_bytes(), max_side=max_side)
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -45,7 +47,7 @@ def read_photo(
             "content": [image_part(image.jpeg), {"type": "text", "text": "Here is the photo."}],
         },
     ]
-    return image, call_model(settings, messages, tools=[CHECK_RECEIPT_TOOL], model=model)
+    return image, call_model(settings, messages, tools=TOOL_DEFINITIONS, model=model)
 
 
 def money(cost: Decimal | None) -> str:

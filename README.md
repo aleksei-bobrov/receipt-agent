@@ -23,6 +23,22 @@ python -m scripts.smoke_test
 
 Saved receipts go in `data/`, one CSV file per chat. Git ignores that folder.
 
+## Try it in the terminal
+
+```bash
+python -m scripts.chat_cli
+```
+
+Type a photo's path, like `evals/receipts/receipt_03.jpg`, to send it. Answer with text, or type a button's name: Yes, Edit, Save anyway or Skip.
+
+## Tests
+
+```bash
+pytest
+```
+
+The tests use a scripted model instead of a real one, so they cost nothing and take about a second.
+
 ## Test receipts
 
 The photos in `evals/receipts/` are made-up receipts drawn by `evals/make_receipts.py`, each marked TEST RECEIPT, with the right answers in `evals/expected.csv`. They cover four languages, six currencies, several date and number formats, tips, discounts and cash with change, plus the trouble cases: a blurry photo, a receipt without tax, a date in the future, a menu and a photo that isn't a receipt.
