@@ -1,11 +1,24 @@
-"""The test runner itself: its scoring, and a full run with a scripted model on the real test photos."""
+"""The test runner itself: its scoring, a full run with a scripted model on the real test photos,
+and continuing after a run was cut short."""
 
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from config import Settings
-from evals.run_evals import DUPLICATE_SOURCE, FIELDS, evaluate, read_expected, readme_row, report, same, summarize
+from evals.run_evals import (
+    DUPLICATE_SOURCE,
+    FIELDS,
+    append_progress,
+    evaluate,
+    load_progress,
+    read_expected,
+    readme_row,
+    report,
+    same,
+    summarize,
+    units,
+)
 from tests.fakes import ScriptedModel, calls, says
 
 
@@ -51,8 +64,23 @@ def perfect_model_for(rows):
     return ScriptedModel(*replies)
 
 
-def test_a_full_run_with_a_perfect_model(tmp_path):
-    settings = Settings(
+class DailyLimit:
+    """Passes a number of calls to the model, then fails like a used-up daily limit."""
+
+    def __init__(self, model, calls_allowed):
+        self.model = model
+        self.calls_left = calls_allowed
+
+    def __call__(self, *args, **kwargs):
+        if self.calls_left == 0:
+            raise RuntimeError("Error code: 429 - Rate limit exceeded: free-models-per-day")
+        self.calls_left -= 1
+        return self.model(*args, **kwargs)
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return Settings(
         telegram_bot_token="test-token",
         model_name="test/model",
         model_api_key="test-key",
@@ -61,17 +89,50 @@ def test_a_full_run_with_a_perfect_model(tmp_path):
         daily_limit_per_user=100,
         timezone=ZoneInfo("UTC"),
     )
-    rows = read_expected()
-    model = perfect_model_for(rows)
-    runs = evaluate(settings, "test/model", rows, model_call=model, progress=lambda line: None)
-    summary = summarize("test/model", runs)
 
-    assert model.replies == []
+
+def quiet(line):
+    pass
+
+
+def assert_perfect(summary):
     assert summary.receipts == 30
     assert summary.correct == {name: 30 for name in FIELDS}
     assert summary.all_correct == 30
     assert [passed for _, passed in summary.trouble] == [True] * 5
     assert (summary.asked, summary.should_ask, summary.asked_when_right) == (2, 2, 2)
-    assert summary.failures == 0 and summary.mistakes == []
+    assert summary.mistakes == []
+
+
+def test_a_full_run_with_a_perfect_model(settings):
+    rows = read_expected()
+    model = perfect_model_for(rows)
+    runs, stopped = evaluate(settings, "test/model", rows, model_call=model, progress=quiet)
+    summary = summarize("test/model", runs)
+
+    assert not stopped
+    assert model.replies == []
+    assert_perfect(summary)
     assert "| All six | 30 of 30 (100%) |" in report(summary)
     assert readme_row(summary).startswith("| `test/model` | 30 of 30 (100%)")
+
+
+def test_a_run_cut_short_continues_where_it_stopped(settings, tmp_path):
+    rows = read_expected()
+    model = perfect_model_for(rows)
+    progress = tmp_path / "progress.jsonl"
+    save = lambda run: append_progress(progress, run)  # noqa: E731
+
+    # The first run gets 10 model calls, then the "daily limit" hits.
+    first, stopped = evaluate(settings, "test/model", rows, save=save, model_call=DailyLimit(model, 10), progress=quiet)
+    assert stopped
+    done = load_progress(progress)
+    assert 0 < len(done) < len(units(rows))
+    assert all(not run.failed for run in done.values())  # failed photos are retried, not saved
+
+    # The next run skips the finished photos and does the rest.
+    rest, stopped = evaluate(settings, "test/model", rows, done=done, save=save, model_call=model, progress=quiet)
+    assert not stopped
+    assert model.replies == []  # no finished photo was sent again
+    assert set(load_progress(progress)) == set(units(rows))
+    assert_perfect(summarize("test/model", list(load_progress(progress).values())))

@@ -5,15 +5,20 @@ Run it from the project folder, with the virtual environment active:
     python -m evals.run_evals                              # the model in MODEL_NAME
     python -m evals.run_evals --model provider/model-name
     python -m evals.run_evals --limit 5                    # the first 5 photos only
+    python -m evals.run_evals --fresh                      # forget earlier progress
 
 Every photo goes through the real agent, as if someone had sent it to the bot,
 but the receipts are saved in a temporary folder, not in data/. The script
 compares what the model read with evals/expected.csv, checks the trouble
-cases, and reports accuracy, speed and cost. A full run saves the results in
-evals/results/, ready for the README.
+cases, and reports accuracy, speed and cost.
 
-Each photo is one or more requests to the model: a full run (35 photos plus
-the duplicate check) sends about 40 to 100 requests.
+Each finished photo is saved in evals/results/<model>.jsonl straight away. If
+a run stops (a daily request limit, no connection, Ctrl+C), the same command
+continues where it stopped. When every photo is done, the results go to
+evals/results/<model>.md, ready for the README.
+
+Each photo is one or more requests to the model: all 35 photos plus the
+duplicate check take about 40 to 100 requests.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -53,10 +58,6 @@ TROUBLE_CASES = [
     ("no_tax", "Receipt with no tax: saves it with tax empty"),
     ("future_date", "Date in the future: asks before saving"),
 ]
-
-
-class TooManyFailures(Exception):
-    """Several photos in a row failed, so the rest would probably fail too."""
 
 
 class FirstRead:
@@ -91,6 +92,10 @@ class PhotoRun:
     correct: dict[str, bool] = field(default_factory=dict)
 
     @property
+    def key(self) -> tuple[str, str]:
+        return (self.file, self.kind)
+
+    @property
     def failed(self) -> bool:
         return self.result in FAILED
 
@@ -106,6 +111,16 @@ class PhotoRun:
             return self.result == "duplicate" and len(self.saved) == 1
         return None
 
+    def to_json(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["cost"] = str(self.cost) if self.cost is not None else None
+        return data
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> PhotoRun:
+        cost = Decimal(data["cost"]) if data.get("cost") is not None else None
+        return cls(**{**data, "cost": cost})
+
 
 @dataclass
 class Summary:
@@ -119,16 +134,45 @@ class Summary:
     trouble: list[tuple[str, bool | None]]  # (what should happen, passed, or None if not run)
     average_seconds: float
     slowest_seconds: float
+    over_15_seconds: int
     average_cost: Decimal | None
     total_cost: Decimal | None
     average_calls: float
-    failures: int
     mistakes: list[str]
 
 
 def read_expected() -> list[dict[str, str]]:
     with EXPECTED_FILE.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
+
+
+def units(rows: list[dict[str, str]]) -> list[tuple[str, str]]:
+    """Everything a run has to do: each photo, plus the duplicate check."""
+    keys = [(row["file"], row["kind"]) for row in rows]
+    if any(row["file"] == DUPLICATE_SOURCE for row in rows):
+        keys.append((DUPLICATE_SOURCE, "duplicate"))
+    return keys
+
+
+def progress_file(model: str) -> Path:
+    return RESULTS_DIR / (re.sub(r"[^A-Za-z0-9._-]+", "_", model) + ".jsonl")
+
+
+def load_progress(path: Path) -> dict[tuple[str, str], PhotoRun]:
+    """The photos finished in earlier runs. A later line for the same photo replaces an earlier one."""
+    done: dict[tuple[str, str], PhotoRun] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                run = PhotoRun.from_json(json.loads(line))
+                done[run.key] = run
+    return done
+
+
+def append_progress(path: Path, run: PhotoRun) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(run.to_json(), ensure_ascii=False) + "\n")
 
 
 def plain(value: Any) -> str:
@@ -173,14 +217,23 @@ def evaluate(
     settings: Settings,
     model: str,
     rows: list[dict[str, str]],
+    done: dict[tuple[str, str], PhotoRun] | None = None,
+    save: Callable[[PhotoRun], None] = lambda run: None,
     model_call: Callable[..., ModelReply] = call_model,
     progress: Callable[[str], None] = print,
-) -> list[PhotoRun]:
-    """Send every photo to a fresh agent with an empty expense file, and collect the runs."""
+) -> tuple[list[PhotoRun], bool]:
+    """Send the photos that aren't done yet, each to a fresh agent with an empty expense file.
+
+    Every run that didn't fail goes to `save` right away. Returns this run's results, and
+    whether it stopped early because several photos in a row failed.
+    """
+    done = done or {}
     runs: list[PhotoRun] = []
     failures_in_a_row = 0
     with tempfile.TemporaryDirectory() as temp:
         for number, row in enumerate(rows):
+            if all(key in done for key in units([row])):
+                continue
             folder = Path(temp) / f"photo_{number}"
             reader = FirstRead(model_call)
             agent = Agent(
@@ -193,14 +246,18 @@ def evaluate(
             photo = (RECEIPTS_DIR / row["file"]).read_bytes()
             sent = [send(agent, reader, row, photo, row["kind"])]
             if row["file"] == DUPLICATE_SOURCE and sent[0].result == "saved":
-                sent.append(send(agent, reader, row, photo, "duplicate"))
+                sent.append(send(agent, reader, row, photo, "duplicate"))  # the same photo again
             for run in sent:
                 runs.append(run)
                 progress(describe(run))
-                failures_in_a_row = failures_in_a_row + 1 if run.failed else 0
+                if run.failed:
+                    failures_in_a_row += 1
+                else:
+                    failures_in_a_row = 0
+                    save(run)
             if failures_in_a_row >= STOP_AFTER_FAILURES:
-                raise TooManyFailures
-    return runs
+                return runs, True
+    return runs, False
 
 
 def describe(run: PhotoRun) -> str:
@@ -221,7 +278,8 @@ def describe(run: PhotoRun) -> str:
 
 
 def summarize(model: str, runs: list[PhotoRun]) -> Summary:
-    receipts = [run for run in runs if run.kind == "receipt" and not run.failed]
+    runs = [run for run in runs if not run.failed]
+    receipts = [run for run in runs if run.kind == "receipt"]
     costs = [run.cost for run in receipts]
     all_costs = [run.cost for run in runs]
     should_ask = [run for run in receipts if not plain(run.expected["currency"])]
@@ -250,12 +308,12 @@ def summarize(model: str, runs: list[PhotoRun]) -> Summary:
         trouble=trouble,
         average_seconds=mean(run.seconds for run in receipts) if receipts else 0.0,
         slowest_seconds=max((run.seconds for run in receipts), default=0.0),
+        over_15_seconds=sum(run.seconds > 15 for run in receipts),
         average_cost=(
             sum(costs, Decimal(0)) / len(costs) if costs and None not in costs else None
         ),
         total_cost=sum(all_costs, Decimal(0)) if all_costs and None not in all_costs else None,
         average_calls=mean(run.model_calls for run in receipts) if receipts else 0.0,
-        failures=sum(run.failed for run in runs),
         mistakes=mistakes,
     )
 
@@ -268,35 +326,34 @@ def money(amount: Decimal | None) -> str:
     return "unknown" if amount is None else f"${amount:.4f}"
 
 
-def report(summary: Summary) -> str:
+def report(summary: Summary, note: str = "") -> str:
     """The results as Markdown: readable in the terminal, and ready for the README."""
     lines = [
         f"# Test results: {summary.model}",
         "",
-        f"Run on {date.today().isoformat()} with {summary.receipts} test receipts and the "
-        "trouble cases, each sent through the full agent.",
-        "",
-        "| Field | Read correctly |",
-        "|---|---|",
+        f"{date.today().isoformat()}: {summary.receipts} test receipts and the trouble cases, "
+        "each sent through the full agent.",
     ]
+    if note:
+        lines += ["", note]
+    lines += ["", "| Field | Read correctly |", "|---|---|"]
     lines += [f"| {name.capitalize()} | {share(summary.correct[name], summary.receipts)} |" for name in FIELDS]
     lines += [f"| All six | {share(summary.all_correct, summary.receipts)} |", ""]
     lines += ["| Trouble case | Result |", "|---|---|"]
     for label, passed in summary.trouble:
-        lines.append(f"| {label} | {'passed' if passed else 'not run' if passed is None else 'FAILED'} |")
+        lines.append(f"| {label} | {'passed' if passed else 'not run yet' if passed is None else 'FAILED'} |")
     lines += [
         "",
         f"- Asked a question on {summary.asked} of {summary.receipts} receipts, including "
         f"{summary.asked_when_right} of the {summary.should_ask} that show only $, where asking "
         "about the currency is right.",
         f"- Speed: {summary.average_seconds:.1f} s per receipt on average, "
-        f"{summary.slowest_seconds:.1f} s at most.",
+        f"{summary.slowest_seconds:.1f} s at most; {summary.over_15_seconds} of "
+        f"{summary.receipts} took longer than 15 s.",
         f"- Cost: {money(summary.average_cost)} per receipt on average, "
-        f"{money(summary.total_cost)} for the whole run.",
+        f"{money(summary.total_cost)} in all.",
         f"- Model calls: {summary.average_calls:.1f} per receipt on average.",
     ]
-    if summary.failures:
-        lines.append(f"- {summary.failures} photos failed (model or connection errors) and aren't counted.")
     if summary.mistakes:
         lines += ["", "## Mistakes", ""] + [f"- {mistake}" for mistake in summary.mistakes]
     return "\n".join(lines)
@@ -316,6 +373,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Test the agent on the test receipts.")
     parser.add_argument("--model", help="model ID to use instead of MODEL_NAME from .env")
     parser.add_argument("--limit", type=int, help="test only the first N photos")
+    parser.add_argument("--fresh", action="store_true", help="forget earlier progress and start over")
     args = parser.parse_args()
 
     try:
@@ -325,27 +383,44 @@ def main() -> int:
         return 1
     model = args.model or settings.model_name
     rows = read_expected()[: args.limit] if args.limit else read_expected()
-    print(f"Testing {model} on {len(rows)} photos. Each photo is one or more model requests.\n")
+    saved_progress = progress_file(model)
+    if args.fresh:
+        saved_progress.unlink(missing_ok=True)
 
-    try:
-        runs = evaluate(settings, model, rows)
-    except TooManyFailures:
-        print(
-            f"\nStopped: {STOP_AFTER_FAILURES} photos in a row failed, and the messages above say "
-            "why. If the model ID ends in :free, today's free requests may be used up."
+    done = load_progress(saved_progress)
+    todo = [key for key in units(rows) if key not in done]
+    print(f"Testing {model}: {len(todo)} photos to go. Each photo is one or more model requests.")
+    if done:
+        print(f"Continuing: {len(done)} photos were finished earlier. Add --fresh to start over.")
+    print()
+
+    runs, stopped = evaluate(
+        settings, model, rows, done=done, save=lambda run: append_progress(saved_progress, run)
+    )
+    results = dict(done)
+    results.update({run.key: run for run in runs if not run.failed})
+    left = [key for key in units(rows) if key not in results]
+    if stopped:
+        print(f"\nStopped: {STOP_AFTER_FAILURES} photos in a row failed, and the messages above say why.")
+        print("If the model ID ends in :free, today's free requests may be used up.")
+
+    summary = summarize(model, list(results.values()))
+    if left:
+        note = (
+            f"Partial results: {len(left)} of {len(units(rows))} photos still to go. Run the same "
+            "command again to continue."
         )
-        return 1
+        print("\n" + report(summary, note))
+        return 1 if stopped else 0
 
-    summary = summarize(model, runs)
     text = report(summary)
     print("\n" + text)
     if args.limit:
-        print("\nThis was a partial run, so the results weren't saved. Run without --limit to save them.")
-    else:
-        RESULTS_DIR.mkdir(exist_ok=True)
-        path = RESULTS_DIR / (re.sub(r"[^A-Za-z0-9._-]+", "_", model) + ".md")
-        path.write_text(text + "\n", encoding="utf-8")
-        print(f"\nSaved to {path.relative_to(EVALS_DIR.parent)}")
+        print("\nThis covered only the first photos, so the results file wasn't written.")
+        return 0
+    path = saved_progress.with_suffix(".md")
+    path.write_text(text + "\n", encoding="utf-8")
+    print(f"\nSaved to {path.relative_to(EVALS_DIR.parent)}")
     print(f"\nRow for the README's results table:\n{readme_row(summary)}")
     return 0
 
