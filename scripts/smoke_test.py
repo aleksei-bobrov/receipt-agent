@@ -101,13 +101,6 @@ def check_model(settings: Settings) -> str:
     return f"{settings.model_name} replied {reply[:30]!r} ({tokens})"
 
 
-def redact(text: str, settings: Settings) -> str:
-    """Replace tokens and keys with *** so they never reach the screen."""
-    for secret in settings.secret_values():
-        text = text.replace(secret, "***")
-    return text
-
-
 def run_check(name: str, check: Callable[[Settings], str], settings: Settings) -> bool:
     """Run one check, print OK or FAIL, and return True if it passed."""
     try:
@@ -117,9 +110,9 @@ def run_check(name: str, check: Callable[[Settings], str], settings: Settings) -
     except Exception as error:  # anything unexpected: report it instead of crashing
         message = f"{type(error).__name__}: {error}"
     else:
-        print(f"OK    {name}: {redact(result, settings)}")
+        print(f"OK    {name}: {settings.redact(result)}")
         return True
-    print(f"FAIL  {name}: {redact(message, settings)}")
+    print(f"FAIL  {name}: {settings.redact(message)}")
     return False
 
 

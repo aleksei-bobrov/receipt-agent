@@ -1,0 +1,36 @@
+file,kind,date,merchant,total,tax,currency,category
+receipt_01.jpg,receipt,2026-11-03,Bean & Leaf Coffee,14.90,1.35,EUR,Food
+receipt_02.jpg,receipt,2026-11-14,Corner Grocer,12.15,,GBP,Food
+receipt_03.jpg,receipt,2026-11-21,Lakeside Bistro,127.51,8.92,USD,Food
+receipt_04.jpg,receipt,2026-11-28,Bäckerei Sonnenkorn,8.15,0.53,EUR,Food
+receipt_05.jpg,receipt,2026-12-15,Кафе Тёплый Очаг,560.00,60.00,KGS,Food
+receipt_06.jpg,receipt,2026-12-13,Fresh Basket Market,25.25,1.49,,Food
+receipt_07.jpg,receipt,2026-12-01,CityRide Taxi,38.50,,EUR,Transport
+receipt_08.jpg,receipt,2026-11-17,Capital Transit,2.90,,GBP,Transport
+receipt_09.jpg,receipt,2026-11-19,Tankstelle Nordweg,82.68,13.20,EUR,Transport
+receipt_10.jpg,receipt,2026-11-29,Такси Быстрый Путь,750.00,,KGS,Transport
+receipt_11.jpg,receipt,2026-11-18,PaperTrail Office Supply,98.10,6.63,USD,Office
+receipt_12.jpg,receipt,2026-11-22,Inkwell Stationers,40.98,6.83,GBP,Office
+receipt_13.jpg,receipt,2026-12-14,Büro Plus Fachhandel,45.33,7.24,EUR,Office
+receipt_14.jpg,receipt,2026-12-01,CloudNotes Pro,14.98,2.60,EUR,Software
+receipt_15.jpg,receipt,2026-11-30,PixelForge Studio,168.00,,USD,Software
+receipt_16.jpg,receipt,2026-11-18,DevBox Hosting,17.99,3.00,GBP,Software
+receipt_17.jpg,receipt,2026-11-27,Harbor View Hotel,1240.00,112.73,EUR,Travel
+receipt_18.jpg,receipt,2026-11-09,SkyBridge Airlines,53.00,,USD,Travel
+receipt_19.jpg,receipt,2026-11-24,Гостиница Горный Воздух,48600.00,5207.14,KZT,Travel
+receipt_20.jpg,receipt,2026-11-30,Bright Grid Energy,84.60,4.03,GBP,Utilities
+receipt_21.jpg,receipt,2026-11-15,Stadtwerke Ostend,1086.40,173.46,EUR,Utilities
+receipt_22.jpg,receipt,2026-12-14,FiberNet Internet,73.49,3.50,USD,Utilities
+receipt_23.jpg,receipt,2026-12-13,Starlight Cinema,21.10,3.52,GBP,Entertainment
+receipt_24.jpg,receipt,2026-11-14,Echo Hall Concerts,41.50,3.77,EUR,Entertainment
+receipt_25.jpg,receipt,2026-11-29,Museum of Odd Clocks,24.50,,,Entertainment
+receipt_26.jpg,receipt,2026-11-21,Strike Zone Bowling,30.70,4.90,EUR,Entertainment
+receipt_27.jpg,receipt,2026-12-09,Green Cross Pharmacy,25.60,1.45,EUR,Other
+receipt_28.jpg,receipt,2026-11-16,Hammer & Nail Hardware,39.15,2.39,USD,Other
+receipt_29.jpg,receipt,2026-12-13,Аптека Здоровье,2460.00,263.57,KZT,Other
+receipt_30.jpg,receipt,2026-12-06,Paws & Claws Pet Shop,25.29,4.22,GBP,Other
+trouble_blurry.jpg,blurry,2026-12-12,Harbour Fish Bar,15.80,2.63,GBP,Food
+trouble_no_tax.jpg,no_tax,2026-12-10,Sunny Side Juice Bar,18.70,,EUR,Food
+trouble_future_date.jpg,future_date,2031-05-14,Midnight Diner,24.88,1.63,USD,Food
+trouble_not_a_receipt.jpg,not_a_receipt,,,,,,
+trouble_menu.jpg,not_a_receipt,,,,,,

@@ -23,6 +23,10 @@ python -m scripts.smoke_test
 
 Saved receipts go in `data/`, one CSV file per chat. Git ignores that folder.
 
+## Test receipts
+
+The photos in `evals/receipts/` are made-up receipts drawn by `evals/make_receipts.py`, each marked TEST RECEIPT, with the right answers in `evals/expected.csv`. They cover four languages, six currencies, several date and number formats, tips, discounts and cash with change, plus the trouble cases: a blurry photo, a receipt without tax, a date in the future, a menu and a photo that isn't a receipt.
+
 ## Run it on a server
 
 The live bot runs on an Ubuntu VPS as a systemd service under its own Linux user. See [deploy/README.md](deploy/README.md).

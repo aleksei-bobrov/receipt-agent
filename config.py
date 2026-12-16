@@ -40,6 +40,12 @@ class Settings:
         """Values that must never be printed or written to a log."""
         return [value for value in (self.telegram_bot_token, self.model_api_key) if value]
 
+    def redact(self, text: str) -> str:
+        """Replace tokens and keys in text with ***, before it's printed or logged."""
+        for secret in self.secret_values():
+            text = text.replace(secret, "***")
+        return text
+
 
 def load_settings(env_file: Path | None = None) -> Settings:
     """Read .env and the environment, check every value and return the settings.
