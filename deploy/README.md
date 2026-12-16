@@ -33,9 +33,11 @@ Push the latest code from the Mac first, because the server downloads it from Gi
 
 ## Start the bot
 
-Once `interfaces/telegram_bot.py` exists (Step 3), as root:
+As root, get the latest code and install the service:
 
 ```bash
+sudo -iu receiptbot git -C receipt-agent pull
+sudo -iu receiptbot receipt-agent/.venv/bin/pip install -r receipt-agent/requirements.txt
 sudo cp /home/receiptbot/receipt-agent/deploy/receipt-bot.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now receipt-bot

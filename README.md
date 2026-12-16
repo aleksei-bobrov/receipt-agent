@@ -23,6 +23,14 @@ python -m scripts.smoke_test
 
 Saved receipts go in `data/`, one CSV file per chat. Git ignores that folder.
 
+## Run the bot
+
+```bash
+python -m interfaces.telegram_bot
+```
+
+Then message your bot in Telegram, and stop it with Ctrl+C. On the Mac, use the test bot's token: the live bot runs on the server, and one token can't run in two places. `/export` sends your saved receipts as a CSV file.
+
 ## Try it in the terminal
 
 ```bash

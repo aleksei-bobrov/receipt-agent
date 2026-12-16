@@ -17,6 +17,8 @@ duplicate question, and the Edit, Save anyway and Skip buttons.
 from __future__ import annotations
 
 import json
+import logging
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -32,6 +34,8 @@ from agent.run_log import RunRecord
 from agent.tools import TOOL_DEFINITIONS, ToolContext, run_tool
 from config import PROJECT_ROOT, Settings
 from storage.expenses import ExpenseStore
+
+log = logging.getLogger("agent")
 
 MAX_TOOL_CALLS = 6  # per message, from the requirements
 LOG_FILE = PROJECT_ROOT / "logs" / "runs.jsonl"
@@ -91,6 +95,7 @@ class Agent:
         self.log_file = log_file
         self.pending: dict[int, Pending] = {}  # unfinished receipts, in memory, one per chat
         self.photos_today: dict[tuple[int, date], int] = {}
+        self._count_lock = threading.Lock()  # the bot handles several chats at once
 
     def handle_message(
         self, chat_id: int, text: str | None = None, image: bytes | None = None
@@ -109,24 +114,29 @@ class Agent:
             self.pending.pop(chat_id, None)
             record.result = "error"
             record.error = self.settings.redact(f"{type(error).__name__}: {error}")[:300]
+            log.exception("A message failed: %s", record.error)
             reply = Reply(COULDNT_FINISH)
         record.write(self.log_file, self.clock(), time.monotonic() - started)
         return reply
 
     def _new_photo(self, chat_id: int, caption: str | None, image: bytes, record: RunRecord) -> Reply:
-        today = self.clock().date()
-        self.photos_today = {key: n for key, n in self.photos_today.items() if key[1] == today}
-        limit = self.settings.daily_limit_per_user
-        if self.photos_today.get((chat_id, today), 0) >= limit:
-            record.result = "daily_limit"
-            return Reply(DAILY_LIMIT.format(limit=f"{limit} receipt{'' if limit == 1 else 's'}"))
         try:
             prepared = prepare_image(image)
         except NotAnImageError:
             record.result = "not_an_image"
             return Reply(SEND_A_PHOTO)
 
-        self.photos_today[(chat_id, today)] = self.photos_today.get((chat_id, today), 0) + 1
+        today = self.clock().date()
+        limit = self.settings.daily_limit_per_user
+        with self._count_lock:
+            self.photos_today = {key: n for key, n in self.photos_today.items() if key[1] == today}
+            used = self.photos_today.get((chat_id, today), 0)
+            if used < limit:
+                self.photos_today[(chat_id, today)] = used + 1
+        if used >= limit:
+            record.result = "daily_limit"
+            return Reply(DAILY_LIMIT.format(limit=f"{limit} receipt{'' if limit == 1 else 's'}"))
+
         self.pending.pop(chat_id, None)  # a new photo replaces any unfinished receipt
         text = (caption or "").strip() or "Here is the photo."
         messages = [
@@ -171,9 +181,10 @@ class Agent:
         while True:
             try:
                 reply = self.model_call(self.settings, messages, tools=TOOL_DEFINITIONS, model=self.model)
-            except Exception as error:  # no connection, rate limit, provider down...
+            except Exception as error:  # no connection, rate limit, a model without tools...
                 record.result = "model_error"
                 record.error = self.settings.redact(f"{type(error).__name__}: {error}")[:300]
+                log.warning("The model call failed: %s", record.error)
                 return Reply(COULDNT_READ)
             record.add_model_call(reply)
             messages.append(reply.message)
@@ -192,6 +203,7 @@ class Agent:
                 except OSError as error:  # the expense file couldn't be read or written
                     record.result = "tool_error"
                     record.error = f"{type(error).__name__}: {error}"[:300]
+                    log.warning("Saving failed: %s", record.error)
                     return Reply(COULDNT_SAVE)
                 messages.append(
                     {
